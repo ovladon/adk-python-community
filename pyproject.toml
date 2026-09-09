@@ -39,6 +39,7 @@ changelog = "https://github.com/google/adk-python-community/blob/main/CHANGELOG.
 documentation = "https://google.github.io/adk-docs/"
 
 [project.optional-dependencies]
+seenrelay = ["seenrelay>=0.2.13,<1"]
 s3 = [
     "aioboto3>=13.0.0",  # For S3ArtifactService
 ]
