@@ -17,18 +17,21 @@ from __future__ import annotations
 import hashlib
 import json
 from types import ModuleType
-from types import SimpleNamespace
 
+from google.adk.agents import LlmAgent
+from google.adk.agents.invocation_context import InvocationContext
+from google.adk.plugins.plugin_manager import PluginManager
+from google.adk.sessions.in_memory_session_service import InMemorySessionService
+from google.adk.sessions.session import Session
+from google.adk.tools.base_tool import BaseTool
+from google.adk.tools.tool_context import ToolContext
 import pytest
 
-from google.adk.plugins.plugin_manager import PluginManager
-from google.adk.tools.base_tool import BaseTool
-from google.adk_community.plugins.seenrelay_ambient_plugin import (
-    SeenRelayAmbientPlugin,
-)
+from google.adk_community.plugins.seenrelay_ambient_plugin import SeenRelayAmbientPlugin
 
 
 class _Tool(BaseTool):
+
   def __init__(self, name: str = "validate_price") -> None:
     super().__init__(name=name, description="test tool")
 
@@ -47,8 +50,21 @@ def fake_seenrelay(monkeypatch):
   monkeypatch.setitem(__import__("sys").modules, "seenrelay_ambient", module)
 
 
+def _context(manager, call_id):
+  invocation = InvocationContext(
+      invocation_id=call_id,
+      session_service=InMemorySessionService(),
+      session=Session(
+          id="test-session", app_name="test-app", user_id="test-user"
+      ),
+      agent=LlmAgent(name="test_agent", model="gemini-2.5-flash"),
+      plugin_manager=manager,
+  )
+  return ToolContext(invocation, function_call_id=call_id)
+
+
 async def _complete(manager, plugin, tool, args, result, call_id="call-1"):
-  context = SimpleNamespace(function_call_id=call_id)
+  context = _context(manager, call_id)
   before = await manager.run_before_tool_callback(
       tool=tool, tool_args=args, tool_context=context
   )
@@ -68,7 +84,7 @@ async def test_exact_repeat_never_short_circuits_authoritative_execution():
   executions = 0
 
   for call_id in ("a", "b"):
-    context = SimpleNamespace(function_call_id=call_id)
+    context = _context(manager, call_id)
     assert (
         await manager.run_before_tool_callback(
             tool=tool, tool_args={"sku": "A"}, tool_context=context
@@ -123,7 +139,7 @@ async def test_non_json_input_fails_open_without_replacing_result():
   plugin = SeenRelayAmbientPlugin(include_tools=["validate_price"])
   manager = PluginManager([plugin])
   tool = _Tool()
-  context = SimpleNamespace(function_call_id="a")
+  context = _context(manager, "a")
   assert (
       await manager.run_before_tool_callback(
           tool=tool, tool_args={"bad": {1, 2}}, tool_context=context
@@ -194,7 +210,7 @@ async def test_tool_error_is_observed_without_recovery():
   plugin = SeenRelayAmbientPlugin(include_tools=["validate_price"])
   manager = PluginManager([plugin])
   tool = _Tool()
-  context = SimpleNamespace(function_call_id="a")
+  context = _context(manager, "a")
   assert (
       await manager.run_before_tool_callback(
           tool=tool, tool_args={"sku": "A"}, tool_context=context
